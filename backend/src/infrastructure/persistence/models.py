@@ -34,6 +34,29 @@ class ReadingRow(Base):
         Index("ix_sensor_readings_device_recorded_at", "device_id", text("recorded_at DESC")),
     )
 
+class CommandLogRow(Base):
+    __tablename__ = "command_log"
+
+    id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    command_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    device_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("devices.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)  # "success" | "failed" | "rejected"
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    device: Mapped["DeviceRow"] = relationship("DeviceRow")
 
 class LocationRow(Base):
     __tablename__ = "locations"
