@@ -1,8 +1,10 @@
-from uuid import UUID
 from sqlalchemy.orm import Session
 
 from domain.commands.invoker import CommandInvoker, command_for
+from domain.events.bus import EventBus
+from domain.events.events import CommandFailed
 from application.actuators.service import ActuatorExecutionService
+from application.alerts.subscribers import build_event_bus
 from application.devices.state_service import ActuatorStateService
 from application.commands.dto import CommandRequestDto, CommandLogDto
 from infrastructure.persistence.command_log_repository import CommandLogRepository
@@ -15,10 +17,11 @@ class DeviceNotActuatorError(LookupError):
 
 
 class CommandService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, bus: EventBus | None = None) -> None:
         self._db = db
+        self._bus = bus or build_event_bus(db)
         self._log_repo = CommandLogRepository(db)
-        self._state_service = ActuatorStateService(db)
+        self._state_service = ActuatorStateService(db, bus=self._bus)
         self._exec_service = ActuatorExecutionService(db)
         self._invoker = CommandInvoker()
 
@@ -66,6 +69,15 @@ class CommandService:
                 payload=command.payload,
                 status="failed",
                 error_message=str(err),
+            )
+            self._bus.publish(
+                CommandFailed(
+                    device_id=device.id,
+                    location_id=device.location_id,
+                    zone_id=device.zone_id,
+                    command_type=command.command_type,
+                    message=str(err),
+                )
             )
             return self._to_dto(failed_row), 200
 
