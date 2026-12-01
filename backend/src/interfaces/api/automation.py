@@ -2,7 +2,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from infrastructure.persistence.db import get_db
+from infrastructure.db import get_db
 from infrastructure.persistence.automation_repository import AutomationRepository
 from application.automation.service import AutomationService
 from application.automation.dto import SetStrategyRequestDto, EvaluationResponseDto

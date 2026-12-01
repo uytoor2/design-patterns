@@ -2,7 +2,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from infrastructure.persistence.db import get_db
+from infrastructure.db import get_db
 from application.overview.facade import LocationOverviewFacade
 from application.overview.dto import LocationOverviewDto
 

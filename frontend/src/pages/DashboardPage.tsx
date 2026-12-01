@@ -1,4 +1,6 @@
 import { SensorList } from "../features/sensors/SensorList";
+import { CommandPanel } from "../components/commands/CommandPanel";
+import { EventFeed } from "../components/alerts/EventFeed";
 
 export function DashboardPage() {
   return (
@@ -26,19 +28,9 @@ export function DashboardPage() {
         </p>
       </section>
 
-      <section id="controls" className="rounded-lg border bg-white p-4">
-        <h2 className="mb-2 text-lg font-semibold">Controls</h2>
-        <p className="text-sm text-slate-600">
-          Placeholder for device controls.
-        </p>
-      </section>
+      <CommandPanel />
 
-      <section id="events" className="rounded-lg border bg-white p-4">
-        <h2 className="mb-2 text-lg font-semibold">Events</h2>
-        <p className="text-sm text-slate-600">
-          Placeholder for event feed.
-        </p>
-      </section>
+      <EventFeed />
     </div>
   );
 }

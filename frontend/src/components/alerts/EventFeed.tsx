@@ -1,92 +1,74 @@
-import React, { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { fetchAlerts, type AlertDto } from "../../services/api";
+import {
+  subscribeConnectionStatus,
+  subscribeRealtime,
+  type ConnectionStatus,
+} from "../../services/realtime";
 
-interface AlertItem {
-  id: string;
-  location_id: string | null;
-  zone_id: string | null;
-  device_id: string | null;
-  severity: "info" | "warning" | "critical";
-  message: string;
-  event_type: string;
-  status: string;
-  created_at: string;
-}
+export function EventFeed() {
+  const [alerts, setAlerts] = useState<AlertDto[]>([]);
+  const [wsStatus, setWsStatus] = useState<ConnectionStatus>("connecting");
 
-interface EventFeedProps {
-  locationId?: string;
-  zoneId?: string;
-}
-
-export const EventFeed: React.FC<EventFeedProps> = ({ locationId, zoneId }) => {
-  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const loadAlerts = useCallback(async () => {
+    try {
+      const data = await fetchAlerts({ status: "active", limit: 20 });
+      setAlerts(data);
+    } catch {
+      // Ignore fetch errors during polling
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
+    void loadAlerts();
+  }, [loadAlerts]);
 
-    const fetchAlerts = async () => {
-      const params = new URLSearchParams({ status: "active", limit: "50" });
-      if (locationId) params.set("location_id", locationId);
-      if (zoneId) params.set("zone_id", zoneId);
-
-      const res = await fetch(`/api/alerts?${params.toString()}`);
-      if (res.ok && active) {
-        const data = await res.json();
-        setAlerts(data);
+  useEffect(() => {
+    const unsubStatus = subscribeConnectionStatus(setWsStatus);
+    const unsubEvents = subscribeRealtime((event) => {
+      if (event.type === "alert.created" && event.payload?.id) {
+        const incoming = event.payload as AlertDto;
+        setAlerts((prev) => {
+          if (prev.some((a) => a.id === incoming.id)) return prev;
+          return [incoming, ...prev];
+        });
       }
-    };
-
-    fetchAlerts();
-    const interval = setInterval(fetchAlerts, 5000);
+    });
     return () => {
-      active = false;
-      clearInterval(interval);
+      unsubStatus();
+      unsubEvents();
     };
-  }, [locationId, zoneId]);
+  }, []);
 
-  const badgeClass = (severity: string) => {
-    if (severity === "critical") return "bg-red-100 text-red-800 border-red-300";
-    if (severity === "warning") return "bg-amber-100 text-amber-800 border-amber-300";
-    return "bg-slate-100 text-slate-800 border-slate-300";
-  };
+  // Fallback poll only when WebSocket is not connected
+  useEffect(() => {
+    if (wsStatus === "connected") return;
+    const timer = window.setInterval(() => {
+      void loadAlerts();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [wsStatus, loadAlerts]);
 
   return (
-    <div id="events" className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-slate-900">Alerts &amp; Event Feed</h2>
-        <span className="text-xs text-slate-500">Polling every 5s</span>
-      </div>
-
+    <section id="events" className="rounded-lg border bg-white p-4">
+      <h2 className="mb-2 text-lg font-semibold">Events</h2>
       {alerts.length === 0 ? (
-        <p className="rounded border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-          No active alerts for the selected scope.
-        </p>
+        <p className="text-sm text-slate-600">No active alerts.</p>
       ) : (
         <ul className="space-y-2">
           {alerts.map((alert) => (
             <li
               key={alert.id}
-              className="flex items-start justify-between rounded border border-slate-100 bg-slate-50 p-3"
+              className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-slate-800"
             >
-              <div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`rounded border px-2 py-0.5 text-xs font-medium uppercase ${badgeClass(
-                      alert.severity
-                    )}`}
-                  >
-                    {alert.severity}
-                  </span>
-                  <span className="font-mono text-xs text-slate-500">{alert.event_type}</span>
-                </div>
-                <p className="mt-1 text-sm font-medium text-slate-800">{alert.message}</p>
-              </div>
-              <span className="text-xs text-slate-400">
-                {new Date(alert.created_at).toLocaleTimeString()}
-              </span>
+              <span className="font-semibold uppercase text-amber-800">
+                [{alert.severity}]
+              </span>{" "}
+              {alert.message}
             </li>
           ))}
         </ul>
       )}
-    </div>
+    </section>
   );
-};
+}

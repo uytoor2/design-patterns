@@ -2,17 +2,32 @@ from uuid import UUID
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from application.devices.dto import DeviceDto, TransitionRequestDto
 from application.devices.mappers import device_to_dto
 from application.devices.family_service import DeviceFamilyService
 from application.devices.state_service import ActuatorStateService
+from application.readings.dto import ReadingDto
+from application.readings.service import ReadingIngest
 from domain.actuators.errors import IllegalTransitionError
-from infrastructure.persistence.device_repository import DeviceRepository
+from infrastructure.adapters.sensors.mqtt import MqttSensorAdapter
 from infrastructure.db import get_db
+from infrastructure.persistence.device_repository import DeviceRepository
+from infrastructure.persistence.models import DeviceRow
 
 router = APIRouter(prefix="/api/devices", tags=["devices"])
+
+
+class DeviceReadingPayload(BaseModel):
+    value: float
+    unit: str
+
+
+class SamplingResponseDto(BaseModel):
+    sampling_interval_seconds: int
+    tracking_enabled: bool
 
 
 def get_device_service(db: Session = Depends(get_db)) -> DeviceFamilyService:
@@ -62,3 +77,37 @@ def transition_actuator_state(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(err))
     except IllegalTransitionError as err:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(err))
+
+
+@router.get(
+    "/{device_id}/sampling",
+    response_model=SamplingResponseDto,
+    status_code=status.HTTP_200_OK,
+)
+def get_device_sampling(device_id: UUID, db: Session = Depends(get_db)):
+    device = db.query(DeviceRow).filter(DeviceRow.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+    return SamplingResponseDto(
+        sampling_interval_seconds=device.sampling_interval_seconds,
+        tracking_enabled=device.tracking_enabled,
+    )
+
+
+@router.post(
+    "/{device_id}/readings",
+    response_model=ReadingDto,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_device_reading(
+    device_id: UUID, body: DeviceReadingPayload, db: Session = Depends(get_db)
+):
+    repo = DeviceRepository(db)
+    device = repo.get_by_id(device_id)
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+
+    adapter = MqttSensorAdapter()
+    reading = adapter.translate(device, body.model_dump(), source="http")
+    ingest = ReadingIngest(db)
+    return ingest.record(reading)
